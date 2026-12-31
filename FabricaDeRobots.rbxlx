@@ -1,0 +1,271 @@
+<roblox version="4"><Item class="ServerScriptService" referent="R1"><Properties><string name="Name">ServerScriptService</string></Properties><Item class="Script" referent="R2"><Properties><string name="Name">Juego</string><ProtectedString name="Source"><![CDATA[
+local Players=game:GetService("Players")
+local RS=game:GetService("ReplicatedStorage")
+local RunService=game:GetService("RunService")
+local store
+pcall(function() store=game:GetService("DataStoreService"):GetDataStore("Robots_v1") end)
+local rgb,v3=Color3.fromRGB,Vector3.new
+local ev=Instance.new("RemoteEvent") ev.Name="Juego" ev.Parent=RS
+
+local function parte(tam,pos,color,mat,padre)
+	local p=Instance.new("Part")
+	p.Size,p.Position,p.Color,p.Anchored=tam,pos,color,true
+	p.Material=mat or Enum.Material.Metal
+	p.Parent=padre or workspace
+	return p
+end
+local function letrero(p,texto)
+	local g=Instance.new("BillboardGui")
+	g.Size,g.StudsOffset,g.MaxDistance=UDim2.fromOffset(200,44),v3(0,5,0),150
+	g.Parent=p
+	local t=Instance.new("TextLabel")
+	t.Size,t.BackgroundTransparency,t.TextScaled=UDim2.fromScale(1,1),1,true
+	t.Text,t.TextColor3,t.TextStrokeTransparency=texto,Color3.new(1,1,1),0
+	t.Font=Enum.Font.FredokaOne t.Parent=g
+end
+
+local zonas={
+	{nombre="Taller",color=rgb(110,115,125),jefe="Tostadora Furiosa",vida=200,premio=500,mult=1},
+	{nombre="Desierto",color=rgb(215,180,110),jefe="Escorpión de Acero",vida=5000,premio=8000,mult=5},
+	{nombre="Glaciar",color=rgb(180,225,255),jefe="Yeti Mecánico",vida=100000,premio=150000,mult=25},
+	{nombre="Volcán",color=rgb(90,40,35),jefe="Titán de Lava",vida=2500000,premio=5000000,mult=125},
+}
+local function centro(z) return v3((z-1)*140,0,0) end
+for z,info in ipairs(zonas) do
+	local c=centro(z)
+	parte(v3(110,2,110),c+v3(0,-1,0),info.color,Enum.Material.Slate)
+	for i=1,40 do
+		local s=math.random(1,4)
+		local p=parte(v3(s,s,s),c+v3(math.random(-50,50),s/2,math.random(15,50)),
+			rgb(math.random(90,170),90,70),Enum.Material.CorrodedMetal)
+		p.Orientation=v3(math.random(0,45),math.random(0,180),math.random(0,45))
+	end
+	letrero(parte(v3(8,1,8),c+v3(0,.5,25),rgb(255,200,40),Enum.Material.Neon),"Chatarra - "..info.nombre)
+	local j=c+v3(0,0,-35)
+	parte(v3(14,14,10),j+v3(0,13,0),rgb(70,70,80))
+	parte(v3(9,7,8),j+v3(0,24,0),rgb(90,90,100))
+	for _,x in ipairs({-2,2}) do
+		parte(v3(2,1.5,1),j+v3(x,25,4.1),rgb(255,30,30),Enum.Material.Neon)
+		parte(v3(4,6,6),j+v3(x*2,3,0),rgb(50,50,60))
+		parte(v3(4,13,5),j+v3(x*4.8,13,0),rgb(100,60,60))
+	end
+	letrero(parte(v3(1,1,1),j+v3(0,29,0),rgb(255,60,60)),info.jefe)
+end
+local sp=Instance.new("SpawnLocation")
+sp.Size,sp.Position,sp.Anchored=v3(8,1,8),v3(0,.5,0),true
+sp.Parent=workspace
+
+local tipos={ -- nombre, poder, color
+	{"Tuerquitas",1,rgb(170,170,180)},{"Soldador",4,rgb(60,140,255)},
+	{"Guardián",15,rgb(60,210,110)},{"Ninja",60,rgb(160,70,220)},{"Omega",300,rgb(255,190,30)}}
+local precios={iman={100,800,6000,50000,400000,3000000},
+	taller={300,3000,30000,300000,3000000},
+	laser={200,2000,20000,200000,2000000,20000000}}
+local datos,puede,modelos,vida,enfriar={},{},{},{},{}
+
+local function poder(d)
+	local s=0
+	for _,i in ipairs(d.robots) do s+=tipos[i][2] end
+	return s
+end
+local function ingreso(d) return poder(d)*2*zonas[d.zona].mult end
+local function costo(d) return 10*math.min(#d.robots+1,10)*zonas[d.zona].mult end
+local function enviar(p,msg)
+	local d=datos[p]
+	if not d then return end
+	ev:FireClient(p,{dinero=d.dinero,chatarra=d.chatarra,poder=poder(d),ingreso=ingreso(d),
+		costo=costo(d),zona=zonas[d.zona].nombre,z=d.zona,maxz=d.maxz,robots=#d.robots,
+		iman=precios.iman[d.iman],taller=precios.taller[d.taller],laser=precios.laser[d.laser],
+		vida=vida[p] or zonas[d.zona].vida},msg)
+	local l=p:FindFirstChild("leaderstats")
+	if l then l.Poder.Value=poder(d) l.Zona.Value=d.maxz end
+end
+local function dibujar(p)
+	modelos[p].folder:ClearAllChildren()
+	modelos[p].lista={}
+	for n,i in ipairs(datos[p].robots) do
+		local m=Instance.new("Model")
+		local cuerpo=parte(v3(2,2,1.5),v3(0,0,0),tipos[i][3],nil,m)
+		local cabeza=parte(v3(1.4,1.2,1.2),v3(0,1.7,0),tipos[i][3],nil,m)
+		local ojo=parte(v3(1,.3,.2),v3(0,1.8,-.65),rgb(0,255,255),Enum.Material.Neon,m)
+		for _,q in ipairs({cuerpo,cabeza,ojo}) do q.CanCollide=false end
+		m.PrimaryPart=cuerpo
+		letrero(cabeza,tipos[i][1])
+		cabeza:FindFirstChildOfClass("BillboardGui").Size=UDim2.fromOffset(90,18)
+		cabeza:FindFirstChildOfClass("BillboardGui").StudsOffset=v3(0,1.5,0)
+		m.Parent=modelos[p].folder
+		modelos[p].lista[n]=m
+	end
+end
+RunService.Heartbeat:Connect(function()
+	for p,m in pairs(modelos) do
+		local r=p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+		if r then
+			for n,robot in ipairs(m.lista) do
+				local x=((n-1)%3-1)*4
+				local z=4+math.floor((n-1)/3)*4
+				robot:PivotTo(r.CFrame*CFrame.new(x,math.sin(os.clock()*4+n)*.4,z))
+			end
+		end
+	end
+end)
+local function viajar(p,z)
+	local d=datos[p]
+	d.zona=z vida[p]=nil
+	if p.Character then p.Character:PivotTo(CFrame.new(centro(z)+v3(0,5,0))) end
+end
+
+local function viajarJefe(p,z)
+	local r=p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+	local destino=centro(z)+v3(0,4,-15)
+	if r and (r.Position-destino).Magnitude>15 then
+		p.Character:PivotTo(CFrame.lookAt(destino,centro(z)+v3(0,4,-35)))
+	end
+end
+ev.OnServerEvent:Connect(function(p,a)
+	local d=datos[p]
+	if not d or type(a)~="string" then return end
+	if a=="listo" then enviar(p) return end
+	if os.clock()-(enfriar[p] or 0)<.15 then return end
+	enfriar[p]=os.clock()
+	if a=="juntar" then
+		d.chatarra+=d.iman^2*zonas[d.zona].mult
+		enviar(p)
+	elseif a=="armar" then
+		local c=costo(d)
+		if d.chatarra<c then enviar(p,"Te falta chatarra") return end
+		d.chatarra-=c
+		local i=1
+		while i<#tipos and math.random()<.12+d.taller*.07 do i+=1 end
+		table.insert(d.robots,i)
+		table.sort(d.robots,function(x,y) return x>y end)
+		while #d.robots>6 do table.remove(d.robots) end
+		dibujar(p)
+		enviar(p,"¡Armaste un "..tipos[i][1].."!")
+	elseif a=="pelear" then
+		local info=zonas[d.zona]
+		if #d.robots==0 then enviar(p,"Primero arma un robot") return end
+		viajarJefe(p,d.zona)
+		vida[p]=(vida[p] or info.vida)-poder(d)*d.laser^2
+		if vida[p]<=0 then
+			vida[p]=nil
+			d.dinero+=info.premio
+			if d.zona==d.maxz and d.maxz<#zonas then
+				d.maxz+=1
+				enviar(p,"¡Ganaste! Zona nueva: "..zonas[d.maxz].nombre)
+			else
+				enviar(p,"¡Jefe derrotado! +$"..info.premio)
+			end
+		else
+			enviar(p)
+		end
+	elseif a=="zona" then
+		viajar(p,d.zona%d.maxz+1)
+		enviar(p,zonas[d.zona].nombre)
+	elseif precios[a] then
+		local c=precios[a][d[a]]
+		if not c then enviar(p,"Ya está al máximo")
+		elseif d.dinero<c then enviar(p,"Te falta dinero")
+		else d.dinero-=c d[a]+=1 enviar(p,"¡Mejorado!") end
+	end
+end)
+
+local function guardar(p)
+	if puede[p] and datos[p] then
+		local ok,e=pcall(function() store:SetAsync(tostring(p.UserId),datos[p]) end)
+		if not ok then warn(e) end
+	end
+end
+local function entrar(p)
+	local d={dinero=0,chatarra=0,robots={},iman=1,taller=1,laser=1,zona=1,maxz=1}
+	local ok,g=pcall(function() return store:GetAsync(tostring(p.UserId)) end)
+	if ok and g then for k,v in pairs(g) do d[k]=v end end
+	d.zona=1
+	puede[p]=ok
+	local l=Instance.new("Folder") l.Name="leaderstats"
+	for _,n in ipairs({"Poder","Zona"}) do
+		local v=Instance.new("IntValue") v.Name=n v.Parent=l
+	end
+	l.Parent=p
+	local f=Instance.new("Folder") f.Parent=workspace
+	modelos[p]={folder=f,lista={}}
+	datos[p]=d
+	dibujar(p) enviar(p)
+end
+Players.PlayerAdded:Connect(entrar)
+for _,p in ipairs(Players:GetPlayers()) do task.spawn(entrar,p) end
+Players.PlayerRemoving:Connect(function(p)
+	guardar(p)
+	if modelos[p] then modelos[p].folder:Destroy() end
+	modelos[p],datos[p],puede[p],vida[p],enfriar[p]=nil,nil,nil,nil,nil
+end)
+game:BindToClose(function() for p in pairs(datos) do guardar(p) end end)
+task.spawn(function()
+	local t=0
+	while task.wait(1) do
+		t+=1
+		for p,d in pairs(datos) do
+			d.dinero+=ingreso(d)
+			enviar(p)
+			if t%60==0 then task.spawn(guardar,p) end
+		end
+	end
+end)
+]]></ProtectedString></Properties></Item></Item><Item class="StarterPlayer" referent="R3"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="R4"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="LocalScript" referent="R5"><Properties><string name="Name">Interfaz</string><ProtectedString name="Source"><![CDATA[
+local p=game:GetService("Players").LocalPlayer
+local ev=game:GetService("ReplicatedStorage"):WaitForChild("Juego")
+local rgb=Color3.fromRGB
+local gui=Instance.new("ScreenGui") gui.ResetOnSpawn=false gui.Parent=p:WaitForChild("PlayerGui")
+local function crear(clase,x,y,px,py,w,h,color)
+	local o=Instance.new(clase)
+	o.AnchorPoint=Vector2.new(x,y)
+	o.Position,o.Size=UDim2.new(x,px,y,py),UDim2.fromOffset(w,h)
+	o.BackgroundColor3=color
+	o.Text,o.TextColor3,o.Font,o.TextSize="",Color3.new(1,1,1),Enum.Font.FredokaOne,16
+	o.TextWrapped=true
+	o.Parent=gui
+	Instance.new("UICorner",o)
+	return o
+end
+local info=crear("TextLabel",0,0,10,60,200,110,rgb(20,25,40))
+local msg=crear("TextLabel",.5,0,0,10,300,34,rgb(20,25,40))
+msg.Visible=false
+local b={}
+local function boton(id,x,y,px,py,color)
+	local o=crear("TextButton",x,y,px,py,115,48,color)
+	o.Activated:Connect(function() ev:FireServer(id) end)
+	b[id]=o
+end
+boton("juntar",.5,1,-122,-75,rgb(220,140,30))
+boton("armar",.5,1,0,-75,rgb(40,130,220))
+boton("pelear",.5,1,122,-75,rgb(210,50,60))
+boton("iman",1,0,-10,60,rgb(90,70,170))
+boton("taller",1,0,-10,114,rgb(90,70,170))
+boton("laser",1,0,-10,168,rgb(90,70,170))
+boton("zona",1,0,-10,222,rgb(40,150,100))
+local function corto(n)
+	for _,u in ipairs({{1e9,"B"},{1e6,"M"},{1e3,"K"}}) do
+		if n>=u[1] then return string.format("%.1f%s",n/u[1],u[2]) end
+	end
+	return tostring(math.floor(n))
+end
+local turno=0
+ev.OnClientEvent:Connect(function(d,texto)
+	info.Text="$ "..corto(d.dinero).." (+"..corto(d.ingreso).."/s)\nChatarra: "..corto(d.chatarra)
+		.."\nRobots: "..d.robots.."/6  Poder: "..corto(d.poder).."\nZona: "..d.zona
+	b.juntar.Text="JUNTAR"
+	b.armar.Text="ARMAR\n"..corto(d.costo).." chatarra"
+	b.pelear.Text="PELEAR\nJefe: "..corto(d.vida)
+	for id,n in pairs({iman="Imán",taller="Taller",laser="Láser"}) do
+		b[id].Text=n.."\n"..(d[id] and "$"..corto(d[id]) or "MAX")
+	end
+	b.zona.Text="CAMBIAR ZONA\n"..d.z.."/"..d.maxz
+	if texto then
+		turno+=1
+		local mio=turno
+		msg.Text,msg.Visible=texto,true
+		task.delay(2,function() if turno==mio then msg.Visible=false end end)
+	end
+end)
+ev:FireServer("listo")
+]]></ProtectedString></Properties></Item></Item></Item></roblox>
