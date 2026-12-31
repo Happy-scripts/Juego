@@ -1,0 +1,307 @@
+<roblox version="4">
+<Item class="ServerScriptService" referent="R1">
+<Properties><string name="Name">ServerScriptService</string></Properties>
+<Item class="Script" referent="R6"><Properties><string name="Name">Detalles</string><ProtectedString name="Source"><![CDATA[task.wait(1)
+
+local Lighting = game:GetService("Lighting")
+local RunService = game:GetService("RunService")
+local rgb, v3 = Color3.fromRGB, Vector3.new
+
+local function parte(nombre, tam, pos, color, material, padre)
+	local p = Instance.new("Part")
+	p.Name, p.Size, p.Position, p.Color = nombre, tam, pos, color
+	p.Material = material or Enum.Material.SmoothPlastic
+	p.Anchored = true
+	p.Parent = padre or workspace
+	return p
+end
+
+-- Ventanas en los edificios
+for _, e in ipairs(workspace:GetChildren()) do
+	if e.Name == "Edificio" then
+		e.Material = Enum.Material.Concrete
+		local frente = e.Position.Z > 0 and -1 or 1
+		for y = 6, e.Size.Y - 3, 6 do
+			for x = -8, 8, 8 do
+				local luz = math.random() < 0.6
+				parte("Ventana", v3(4, 3, 0.3),
+					v3(e.Position.X + x, y, e.Position.Z + frente * 12.1),
+					luz and rgb(255, 220, 130) or rgb(90, 130, 170),
+					luz and Enum.Material.Neon or Enum.Material.Glass)
+			end
+		end
+	end
+end
+
+-- Líneas de la calle, faroles y árboles
+for x = -140, 140, 14 do
+	parte("Linea", v3(7, 0.05, 0.6), v3(x, 0.23, 0), rgb(250, 220, 60))
+end
+local luces = {}
+for x = -130, 130, 40 do
+	for _, z in ipairs({-14, 14}) do
+		parte("Poste", v3(0.6, 12, 0.6), v3(x, 6, z), rgb(40, 40, 45), Enum.Material.Metal)
+		local foco = parte("Foco", v3(2, 1, 2), v3(x, 12.5, z), rgb(255, 240, 190), Enum.Material.Neon)
+		local l = Instance.new("PointLight")
+		l.Range, l.Brightness, l.Color = 28, 2, foco.Color
+		l.Parent = foco
+		table.insert(luces, l)
+	end
+	parte("Tronco", v3(1.5, 7, 1.5), v3(x + 20, 3.5, -20), rgb(110, 75, 45), Enum.Material.Wood)
+	local copa = parte("Copa", v3(7, 7, 7), v3(x + 20, 9, -20), rgb(60, 140, 60), Enum.Material.Grass)
+	copa.Shape = Enum.PartType.Ball
+end
+
+-- Parque con fuente y pared de goma
+parte("Plaza", v3(60, 0.3, 50), v3(0, 0.15, 100), rgb(160, 160, 165), Enum.Material.Cobblestone)
+local base = parte("Fuente", v3(2, 16, 16), v3(0, 1, 100), rgb(200, 200, 210), Enum.Material.Marble)
+base.Shape, base.Orientation = Enum.PartType.Cylinder, v3(0, 0, 90)
+local chorro = parte("Chorro", v3(2, 1, 2), v3(0, 2.5, 100), rgb(120, 200, 255), Enum.Material.Neon)
+local agua = Instance.new("ParticleEmitter")
+agua.Rate, agua.Speed = 60, NumberRange.new(14)
+agua.Lifetime, agua.Acceleration = NumberRange.new(1.2), v3(0, -30, 0)
+agua.SpreadAngle = Vector2.new(15, 15)
+agua.Color = ColorSequence.new(chorro.Color)
+agua.Size = NumberSequence.new(0.4)
+agua.Parent = chorro
+local goma = parte("ParedGoma", v3(30, 10, 2), v3(0, 5, 126), rgb(255, 80, 150))
+goma.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0.3, 1, 1, 100)
+
+-- Autos que se pueden manejar
+local function auto(x, color)
+	local m = Instance.new("Model")
+	m.Name, m.Parent = "Auto", workspace
+	local chasis = parte("Chasis", v3(7, 1.5, 12), v3(x, 1.8, -7), color, nil, m)
+	chasis.CustomPhysicalProperties = PhysicalProperties.new(1, 0, 0)
+	local function pegar(p)
+		p.CanCollide, p.Massless, p.Anchored = false, true, false
+		local w = Instance.new("WeldConstraint")
+		w.Part0, w.Part1, w.Parent = chasis, p, p
+	end
+	for _, dx in ipairs({-3.8, 3.8}) do
+		for _, dz in ipairs({-4, 4}) do
+			local r = parte("Rueda", v3(1, 2.6, 2.6), v3(x + dx, 1.4, -7 + dz), rgb(20, 20, 20), nil, m)
+			r.Shape = Enum.PartType.Cylinder
+			pegar(r)
+		end
+	end
+	pegar(parte("Techo", v3(6, 0.4, 5), v3(x, 6, -6), color, nil, m))
+	local asiento = Instance.new("VehicleSeat")
+	asiento.Size, asiento.Position = v3(2, 0.6, 2), v3(x, 2.9, -7)
+	asiento.Parent = m
+	local w = Instance.new("WeldConstraint")
+	w.Part0, w.Part1, w.Parent = chasis, asiento, asiento
+	chasis.Anchored = false
+	RunService.Heartbeat:Connect(function()
+		if asiento.Occupant and chasis.Parent then
+			if chasis:GetNetworkOwner() then chasis:SetNetworkOwner(nil) end
+			local v = chasis.CFrame.LookVector * asiento.ThrottleFloat * 55
+			chasis.AssemblyLinearVelocity = v3(v.X, chasis.AssemblyLinearVelocity.Y, v.Z)
+			chasis.AssemblyAngularVelocity = v3(0, -asiento.SteerFloat * 2, 0)
+		end
+	end)
+end
+auto(-20, rgb(220, 50, 50))
+auto(20, rgb(50, 100, 230))
+auto(60, rgb(240, 200, 40))
+
+-- Día y noche
+Lighting.ClockTime = 17
+RunService.Heartbeat:Connect(function(dt)
+	Lighting.ClockTime = (Lighting.ClockTime + dt / 20) % 24
+	local noche = Lighting.ClockTime < 6 or Lighting.ClockTime > 18
+	for _, l in ipairs(luces) do l.Enabled = noche end
+end)
+]]></ProtectedString></Properties></Item>
+<Item class="Script" referent="R2">
+<Properties>
+<string name="Name">Juego</string>
+<ProtectedString name="Source"><![CDATA[
+local Players = game:GetService("Players")
+local DataStoreService = game:GetService("DataStoreService")
+
+local okStore, store = pcall(function()
+	return DataStoreService:GetDataStore("Ciudad_v1")
+end)
+
+local cargado, ultimo = {}, {}
+
+local function bloque(nombre, tam, pos, color)
+	local p = Instance.new("Part")
+	p.Name, p.Size, p.Position = nombre, tam, pos
+	p.Color, p.Anchored = color, true
+	p.Parent = workspace
+	return p
+end
+
+-- Mapa
+bloque("Suelo", Vector3.new(300, 1, 300), Vector3.new(0, -0.5, 0), Color3.fromRGB(80, 130, 70))
+bloque("Calle", Vector3.new(300, 0.2, 24), Vector3.new(0, 0.1, 0), Color3.fromRGB(50, 50, 55))
+for x = -120, 120, 40 do
+	for _, z in ipairs({-45, 45}) do
+		local alto = math.random(20, 45)
+		bloque("Edificio", Vector3.new(24, alto, 24), Vector3.new(x, alto / 2, z),
+			Color3.fromHSV(math.random(), 0.25, 0.8))
+	end
+end
+local spawnPoint = Instance.new("SpawnLocation")
+spawnPoint.Size, spawnPoint.Position = Vector3.new(8, 1, 8), Vector3.new(0, 0.5, 20)
+spawnPoint.Anchored = true
+spawnPoint.Parent = workspace
+
+local function puesto(nombre, pos, color, accion, espera, alUsar)
+	local p = bloque(nombre, Vector3.new(5, 5, 5), pos, color)
+
+	local gui = Instance.new("BillboardGui")
+	gui.Size, gui.StudsOffset = UDim2.fromOffset(200, 40), Vector3.new(0, 5, 0)
+	gui.Parent = p
+	local texto = Instance.new("TextLabel")
+	texto.Size, texto.Text, texto.TextScaled = UDim2.fromScale(1, 1), nombre, true
+	texto.Parent = gui
+
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.ActionText, prompt.HoldDuration = accion, espera
+	prompt.Parent = p
+	prompt.Triggered:Connect(alUsar)
+end
+
+local function trabajo(nombre, pos, color, pago, descanso)
+	puesto(nombre .. " (+$" .. pago .. ")", pos, color, "Trabajar", 2, function(player)
+		if not cargado[player] then return end
+		ultimo[player] = ultimo[player] or {}
+		local antes = ultimo[player][nombre]
+		if antes and os.clock() - antes < descanso then return end
+		ultimo[player][nombre] = os.clock()
+		player.leaderstats.Dinero.Value += pago
+	end)
+end
+
+trabajo("Basurero", Vector3.new(-40, 2.5, -18), Color3.fromRGB(60, 200, 90), 25, 8)
+trabajo("Repartidor", Vector3.new(100, 2.5, 18), Color3.fromRGB(240, 170, 40), 100, 30)
+
+local function aplicar(player)
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hum and player:GetAttribute("Zapatillas") then
+		hum.UseJumpPower = true
+		hum.JumpPower = 75
+	end
+end
+
+puesto("Zapatillas $300", Vector3.new(40, 2.5, -18), Color3.fromRGB(70, 130, 240), "Comprar", 1, function(player)
+	if not cargado[player] or player:GetAttribute("Zapatillas") then return end
+	local dinero = player.leaderstats.Dinero
+	if dinero.Value >= 300 then
+		dinero.Value -= 300
+		player:SetAttribute("Zapatillas", true)
+		aplicar(player)
+	end
+end)
+
+local function guardar(player)
+	if cargado[player] ~= "guardar" then return end
+	local ok, err = pcall(function()
+		store:SetAsync(tostring(player.UserId), {
+			dinero = player.leaderstats.Dinero.Value,
+			zapatillas = player:GetAttribute("Zapatillas") == true,
+		})
+	end)
+	if not ok then warn(err) end
+end
+
+local function entrar(player)
+	local stats = Instance.new("Folder")
+	stats.Name = "leaderstats"
+	local dinero = Instance.new("IntValue")
+	dinero.Name = "Dinero"
+	dinero.Parent = stats
+	stats.Parent = player
+
+	player.CharacterAdded:Connect(function()
+		player.Character:WaitForChild("Humanoid")
+		aplicar(player)
+	end)
+
+	local ok, datos = pcall(function()
+		return store:GetAsync(tostring(player.UserId))
+	end)
+	if ok and datos then
+		dinero.Value = datos.dinero or 0
+		player:SetAttribute("Zapatillas", datos.zapatillas)
+		aplicar(player)
+	end
+	-- si la carga falla se puede jugar, pero no se sobrescribe lo guardado
+	cargado[player] = (okStore and ok) and "guardar" or "sin guardar"
+end
+
+Players.PlayerAdded:Connect(entrar)
+for _, p in ipairs(Players:GetPlayers()) do task.spawn(entrar, p) end
+
+Players.PlayerRemoving:Connect(function(player)
+	guardar(player)
+	cargado[player], ultimo[player] = nil, nil
+end)
+
+game:BindToClose(function()
+	for _, p in ipairs(Players:GetPlayers()) do guardar(p) end
+end)
+]]></ProtectedString>
+</Properties>
+</Item>
+</Item>
+<Item class="StarterPlayer" referent="R3">
+<Properties><string name="Name">StarterPlayer</string></Properties>
+<Item class="StarterPlayerScripts" referent="R4">
+<Properties><string name="Name">StarterPlayerScripts</string></Properties>
+<Item class="LocalScript" referent="R7"><Properties><string name="Name">Dinero</string><ProtectedString name="Source"><![CDATA[
+local player = game:GetService("Players").LocalPlayer
+local dinero = player:WaitForChild("leaderstats"):WaitForChild("Dinero")
+local gui = Instance.new("ScreenGui")
+gui.ResetOnSpawn = false
+gui.Parent = player:WaitForChild("PlayerGui")
+local t = Instance.new("TextLabel")
+t.AnchorPoint = Vector2.new(0.5, 0)
+t.Position, t.Size = UDim2.new(0.5, 0, 0, 10), UDim2.fromOffset(200, 44)
+t.BackgroundColor3 = Color3.fromRGB(20, 20, 30)
+t.TextColor3 = Color3.fromRGB(110, 240, 140)
+t.Font, t.TextSize = Enum.Font.GothamBold, 24
+t.Parent = gui
+Instance.new("UICorner", t)
+local function ver() t.Text = "$ " .. dinero.Value end
+dinero.Changed:Connect(ver)
+ver()
+]]></ProtectedString></Properties></Item>
+<Item class="LocalScript" referent="R5">
+<Properties>
+<string name="Name">Correr</string>
+<ProtectedString name="Source"><![CDATA[
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local player = game:GetService("Players").LocalPlayer
+local energia = 100
+
+local gui = Instance.new("ScreenGui")
+gui.ResetOnSpawn = false
+gui.Parent = player:WaitForChild("PlayerGui")
+local barra = Instance.new("Frame")
+barra.Position = UDim2.new(0, 20, 1, -40)
+barra.BackgroundColor3 = Color3.fromRGB(80, 220, 120)
+barra.Parent = gui
+
+RunService.RenderStepped:Connect(function(dt)
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hum then return end
+
+	local corre = UIS:IsKeyDown(Enum.KeyCode.LeftShift) and energia > 0
+		and hum.MoveDirection.Magnitude > 0
+	energia = math.clamp(energia + (corre and -25 or 15) * dt, 0, 100)
+	hum.WalkSpeed = corre and 26 or 16
+	barra.Size = UDim2.fromOffset(energia * 2, 14)
+end)
+]]></ProtectedString>
+</Properties>
+</Item>
+</Item>
+</Item>
+</roblox>
